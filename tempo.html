@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Gerador de Minutagens Aleatórias</title>
+  <style>
+    body { font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial; padding: 24px; background:#f6f7fb; color:#111; }
+    .card { background: white; padding:18px; border-radius:12px; box-shadow:0 6px 18px rgba(15,15,30,0.06); max-width:720px; margin:auto; }
+    label { display:block; margin-top:10px; font-size:14px; color:#444; }
+    input, button, select { font-size:16px; padding:8px 10px; border-radius:8px; border:1px solid #ddd; margin-top:6px; width:100%; box-sizing:border-box; }
+    .row { display:flex; gap:10px; }
+    .row > * { flex:1; }
+    .controls { margin-top:12px; display:flex; gap:8px; }
+    .small { font-size:13px; color:#666; margin-top:6px; }
+    pre { background:#f3f5ff; padding:12px; border-radius:8px; overflow:auto; }
+    .results { margin-top:12px; display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+    .chip { background:#eef; padding:8px 10px; border-radius:999px; font-weight:600; }
+    .error { color:#b00020; margin-top:8px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2>Random Timestamp Generator</h2>
+    <p class="small">Enter times in the format <code>MM:SS</code> (e.g., <code>1:00</code>, <code>02:30</code>) or in seconds (e.g., <code>90</code>).</p>
+
+    <label>Minimum time</label>
+    <input id="minInput" placeholder="e.g.: 1:00 or 60" />
+
+    <label>Maximum time</label>
+    <input id="maxInput" placeholder="e.g.,: 2:00 or 120" />
+
+    <div class="row">
+      <div>
+        <label>How many results?</label>
+        <input id="countInput" type="number" min="1" value="4" />
+      </div>
+      <div>
+        <label>Unique?</label>
+        <select id="uniqueSelect">
+          <option value="true">Yes (no repeats)</option>
+          <option value="false">No (repeats allowed)</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="controls">
+      <button id="generateBtn">Generate</button>
+      <button id="copyBtn">Copy results</button>
+      <button id="exampleBtn">Quick example</button>
+    </div>
+
+    <div id="error" class="error" role="alert"></div>
+
+    <div id="resultsArea" class="results" aria-live="polite"></div>
+
+    <details style="margin-top:12px">
+      <summary>How it works (quick)</summary>
+      <div style="margin-top:10px">
+       The site converts the times to seconds, draws random integers between min and max (inclusive), and formats them as <code>M:SS</code>. If you request unique results, the maximum amount is limited to the number of distinct seconds in the range.
+      </div>
+    </details>
+  </div>
+
+  <script>
+    // utilitário: parse 'MM:SS' ou 'SS' para segundos inteiros
+    function parseTimeToSeconds(str) {
+      str = String(str).trim();
+      if (!str) return NaN;
+      // aceitar H:MM:SS ou MM:SS ou SS
+      const parts = str.split(':').map(s => s.trim());
+      if (parts.length === 1) {
+        const n = Number(parts[0]);
+        return Number.isFinite(n) ? Math.max(0, Math.floor(n)) : NaN;
+      }
+      if (parts.length === 2) {
+        const m = Number(parts[0]), s = Number(parts[1]);
+        if (!Number.isFinite(m) || !Number.isFinite(s)) return NaN;
+        return Math.max(0, Math.floor(m) * 60 + Math.floor(s));
+      }
+      if (parts.length === 3) {
+        const h = Number(parts[0]), m = Number(parts[1]), s = Number(parts[2]);
+        if (!Number.isFinite(h) || !Number.isFinite(m) || !Number.isFinite(s)) return NaN;
+        return Math.max(0, Math.floor(h) * 3600 + Math.floor(m) * 60 + Math.floor(s));
+      }
+      return NaN;
+    }
+
+    // formata segundos para M:SS (ex.: 1:05, 0:45, 12:03)
+    function formatSeconds(sec) {
+      sec = Math.max(0, Math.floor(sec));
+      const minutes = Math.floor(sec / 60);
+      const seconds = sec % 60;
+      return minutes + ':' + String(seconds).padStart(2, '0');
+    }
+
+    function randIntInclusive(a, b) {
+      // assume a <= b
+      return Math.floor(Math.random() * (b - a + 1)) + a;
+    }
+
+    const minInput = document.getElementById('minInput');
+    const maxInput = document.getElementById('maxInput');
+    const countInput = document.getElementById('countInput');
+    const uniqueSelect = document.getElementById('uniqueSelect');
+    const generateBtn = document.getElementById('generateBtn');
+    const resultsArea = document.getElementById('resultsArea');
+    const errorEl = document.getElementById('error');
+    const copyBtn = document.getElementById('copyBtn');
+    const exampleBtn = document.getElementById('exampleBtn');
+
+    function showError(msg) {
+      errorEl.textContent = msg || '';
+    }
+
+    function showResults(list) {
+      resultsArea.innerHTML = '';
+      if (!list || list.length === 0) {
+        resultsArea.textContent = '(nenhum resultado)';
+        return;
+      }
+      list.forEach(t => {
+        const chip = document.createElement('div');
+        chip.className = 'chip';
+        chip.textContent = formatSeconds(t);
+        resultsArea.appendChild(chip);
+      });
+    }
+
+    generateBtn.addEventListener('click', () => {
+      showError('');
+      const minSec = parseTimeToSeconds(minInput.value);
+      const maxSec = parseTimeToSeconds(maxInput.value);
+      const count = Math.max(1, Math.floor(Number(countInput.value) || 1));
+      const unique = (uniqueSelect.value === 'true');
+
+      if (!Number.isFinite(minSec) || !Number.isFinite(maxSec)) {
+        showError('**Invalid format. Use MM\:SS or seconds (e.g., 1:00 or 60).**');
+        return;
+      }
+      if (minSec > maxSec) {
+        showError('Minimum time cannot be greater than the maximum.');
+        return;
+      }
+
+      const totalDistinct = maxSec - minSec + 1;
+      if (unique && count > totalDistinct) {
+        showError('**There aren’t enough seconds in the range to generate unique results. Reduce the amount or uncheck “Unique.”**');
+        return;
+      }
+
+      const results = [];
+      if (unique) {
+        // gerar sem repetição: criar array de todos os segundos e embaralhar (Fisher-Yates), pegar os primeiros
+        const arr = [];
+        for (let s = minSec; s <= maxSec; s++) arr.push(s);
+        // Fisher-Yates (embaralhar)
+        for (let i = arr.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [arr[i], arr[j]] = [arr[j], arr[i]];
+        }
+        for (let i = 0; i < Math.min(count, arr.length); i++) results.push(arr[i]);
+      } else {
+        for (let i = 0; i < count; i++) {
+          results.push(randIntInclusive(minSec, maxSec));
+        }
+      }
+
+      showResults(results);
+    });
+
+    copyBtn.addEventListener('click', async () => {
+      const chips = [...resultsArea.querySelectorAll('.chip')].map(n => n.textContent);
+      if (chips.length === 0) {
+        showError('**Nothing to copy.**');
+        return;
+      }
+      try {
+        await navigator.clipboard.writeText(chips.join(', '));
+        showError('**Copied to clipboard!**'); // usar o mesmo campo de erro como aviso simples
+        setTimeout(()=> showError(''), 1500);
+      } catch (e) {
+        showError('**Failed to copy. Please select and copy manually.**');
+      }
+    });
+
+    exampleBtn.addEventListener('click', () => {
+      minInput.value = '1:00';
+      maxInput.value = '2:00';
+      countInput.value = '4';
+      uniqueSelect.value = 'false';
+      generateBtn.click();
+    });
+
+    // botão enter no campo count também gera
+    [minInput, maxInput, countInput].forEach(el => {
+      el.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          generateBtn.click();
+        }
+      });
+    });
+  </script>
+</body>
+</html>
